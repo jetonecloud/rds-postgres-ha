@@ -1,0 +1,5 @@
+# Keep everything LF in the repository regardless of the checkout platform.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary

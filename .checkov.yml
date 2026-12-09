@@ -1,0 +1,11 @@
+---
+# Checkov configuration.
+#
+# Every skip below carries its reason. A skip without a reason is not
+# acceptable in this repo -- see CONTRIBUTING.md.
+quiet: true
+compact: true
+framework:
+  - terraform
+
+skip-check: []

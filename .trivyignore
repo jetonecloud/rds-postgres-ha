@@ -1,0 +1,3 @@
+# Trivy misconfiguration findings that are deliberate in this repo.
+# Each entry must state why. An unexplained entry is not acceptable --
+# see CONTRIBUTING.md.

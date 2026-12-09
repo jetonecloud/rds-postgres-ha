@@ -1,0 +1,37 @@
+# Terraform / OpenTofu
+.terraform/
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+terraform.tfvars
+*.auto.tfvars
+!terraform.tfvars.example
+
+# Build artifacts / reports
+reports/
+*.log
+
+# Python (checkov / yamllint venvs)
+.venv/
+__pycache__/
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Secrets - never commit these
+*.pem
+.env
+.env.*
+

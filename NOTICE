@@ -1,0 +1,12 @@
+rds-postgres-ha
+Copyright 2026 Jet1 (jetonecloud.com)
+
+This product is licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+No third-party code is incorporated into this repository. Where a policy
+or setting follows a pattern from AWS documentation, the relevant page is
+linked in a comment next to it.

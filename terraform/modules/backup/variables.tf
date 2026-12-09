@@ -59,16 +59,13 @@ variable "monthly_retention_days" {
   default     = 365
 }
 
-variable "copy_destination_vault_arn" {
-  description = "Vault in another region or account to copy every backup to. Null makes no copies. A copy in another account is the only backup a compromised production account cannot delete; it needs a customer managed key on the database (the postgres module's default) shared with that account. See docs/operations.md."
-  type        = string
-  default     = null
-}
-
-variable "copy_retention_days" {
-  description = "Days to keep copies in copy_destination_vault_arn."
-  type        = number
-  default     = 35
+variable "copy" {
+  description = "Copy every backup to a vault in another region or account. Null makes no copies. A copy in another account is the only backup a compromised production account cannot delete; it needs a customer managed key on the database (the postgres module's default) shared with that account. See docs/operations.md. retention_days applies to copies of daily backups; monthly copies keep monthly_retention_days. The vault may be created in the same apply."
+  type = object({
+    vault_arn      = string
+    retention_days = optional(number, 35)
+  })
+  default = null
 }
 
 variable "vault_lock" {
@@ -86,10 +83,12 @@ variable "vault_lock" {
   }
 }
 
-variable "notification_topic_arn" {
-  description = "SNS topic for backup, copy and restore job events. Its access policy must allow backup.amazonaws.com to publish. Null sends nothing. See the module README for a subscription filter that passes only failures."
-  type        = string
-  default     = null
+variable "notifications" {
+  description = "Send backup, copy and restore job events to sns_topic_arn. The topic's access policy must allow backup.amazonaws.com to publish. Null sends nothing. See the module README for a subscription filter that passes only failures."
+  type = object({
+    sns_topic_arn = string
+  })
+  default = null
 }
 
 variable "tags" {

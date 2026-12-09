@@ -40,14 +40,17 @@ resource "aws_iam_role_policy_attachment" "monitoring" {
 }
 
 # ---------------------------------------------------------------------------
-# Alarms and events (only with sns_topic_arn)
+# Alarms and events (only with var.alarms)
 # ---------------------------------------------------------------------------
 
 locals {
-  alarms_enabled = var.sns_topic_arn != null
+  # Decided by the object being set, not by the topic ARN: a topic created
+  # in the same apply has an unknown ARN, and count cannot depend on it.
+  alarms_enabled = var.alarms != null
+  alarms         = local.alarms_enabled ? var.alarms : { sns_topic_arn = "", cpu_percent = 0, free_storage_gib = null, freeable_memory_mib = 0 }
 
   free_storage_threshold_gib = coalesce(
-    var.free_storage_alarm_threshold_gib,
+    local.alarms.free_storage_gib,
     max(2, ceil(var.allocated_storage * 0.1)),
   )
 
@@ -58,7 +61,7 @@ resource "aws_cloudwatch_metric_alarm" "cpu" {
   count = local.alarms_enabled ? 1 : 0
 
   alarm_name          = "${var.identifier}-rds-cpu-high"
-  alarm_description   = "Average CPU above ${var.cpu_alarm_threshold}% for 15 minutes on ${var.identifier}."
+  alarm_description   = "Average CPU above ${local.alarms.cpu_percent}% for 15 minutes on ${var.identifier}."
   namespace           = "AWS/RDS"
   metric_name         = "CPUUtilization"
   dimensions          = local.alarm_dimensions
@@ -66,10 +69,10 @@ resource "aws_cloudwatch_metric_alarm" "cpu" {
   period              = 300
   evaluation_periods  = 3
   comparison_operator = "GreaterThanThreshold"
-  threshold           = var.cpu_alarm_threshold
+  threshold           = local.alarms.cpu_percent
   treat_missing_data  = "missing"
-  alarm_actions       = [var.sns_topic_arn]
-  ok_actions          = [var.sns_topic_arn]
+  alarm_actions       = [local.alarms.sns_topic_arn]
+  ok_actions          = [local.alarms.sns_topic_arn]
 
   tags = var.tags
 }
@@ -88,8 +91,8 @@ resource "aws_cloudwatch_metric_alarm" "free_storage" {
   comparison_operator = "LessThanThreshold"
   threshold           = local.free_storage_threshold_gib * 1024 * 1024 * 1024
   treat_missing_data  = "breaching"
-  alarm_actions       = [var.sns_topic_arn]
-  ok_actions          = [var.sns_topic_arn]
+  alarm_actions       = [local.alarms.sns_topic_arn]
+  ok_actions          = [local.alarms.sns_topic_arn]
 
   tags = var.tags
 }
@@ -98,7 +101,7 @@ resource "aws_cloudwatch_metric_alarm" "freeable_memory" {
   count = local.alarms_enabled ? 1 : 0
 
   alarm_name          = "${var.identifier}-rds-memory-low"
-  alarm_description   = "Freeable memory below ${var.freeable_memory_alarm_threshold_mib} MiB for 15 minutes on ${var.identifier}."
+  alarm_description   = "Freeable memory below ${local.alarms.freeable_memory_mib} MiB for 15 minutes on ${var.identifier}."
   namespace           = "AWS/RDS"
   metric_name         = "FreeableMemory"
   dimensions          = local.alarm_dimensions
@@ -106,10 +109,10 @@ resource "aws_cloudwatch_metric_alarm" "freeable_memory" {
   period              = 300
   evaluation_periods  = 3
   comparison_operator = "LessThanThreshold"
-  threshold           = var.freeable_memory_alarm_threshold_mib * 1024 * 1024
+  threshold           = local.alarms.freeable_memory_mib * 1024 * 1024
   treat_missing_data  = "missing"
-  alarm_actions       = [var.sns_topic_arn]
-  ok_actions          = [var.sns_topic_arn]
+  alarm_actions       = [local.alarms.sns_topic_arn]
+  ok_actions          = [local.alarms.sns_topic_arn]
 
   tags = var.tags
 }
@@ -120,7 +123,7 @@ resource "aws_db_event_subscription" "this" {
   count = local.alarms_enabled ? 1 : 0
 
   name             = "${var.identifier}-rds-events"
-  sns_topic        = var.sns_topic_arn
+  sns_topic        = local.alarms.sns_topic_arn
   source_type      = "db-instance"
   source_ids       = [aws_db_instance.this.identifier]
   event_categories = ["availability", "deletion", "failover", "failure", "low storage", "maintenance", "recovery", "restoration"]

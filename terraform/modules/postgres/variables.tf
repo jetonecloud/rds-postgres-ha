@@ -128,8 +128,14 @@ variable "ca_cert_identifier" {
 # Encryption and authentication
 # ---------------------------------------------------------------------------
 
+variable "create_kms_key" {
+  description = "Create a customer managed KMS key for this database ($1 a month). You need one anyway to share snapshots with another account; the AWS managed aws/rds key cannot be shared. Set false and pass kms_key_arn to use your own."
+  type        = bool
+  default     = true
+}
+
 variable "kms_key_arn" {
-  description = "Customer managed KMS key for storage, snapshots, Performance Insights and the master password secret. Null creates one for this database ($1 a month), which you need anyway to share snapshots with another account."
+  description = "Your own customer managed KMS key for storage, snapshots, Performance Insights and the master password secret. Used only when create_kms_key is false, and required then."
   type        = string
   default     = null
 }
@@ -248,28 +254,15 @@ variable "monitoring_interval" {
   }
 }
 
-variable "sns_topic_arn" {
-  description = "SNS topic for CloudWatch alarms (CPU, free storage, freeable memory) and RDS events (failover, failure, low storage, maintenance). Null creates no alarms and no event subscription."
-  type        = string
-  default     = null
-}
-
-variable "cpu_alarm_threshold" {
-  description = "Average CPU percent, sustained for 15 minutes, that raises the CPU alarm."
-  type        = number
-  default     = 80
-}
-
-variable "free_storage_alarm_threshold_gib" {
-  description = "Free storage in GiB below which the storage alarm fires. Null uses 10% of allocated_storage, at least 2 GiB."
-  type        = number
-  default     = null
-}
-
-variable "freeable_memory_alarm_threshold_mib" {
-  description = "Freeable memory in MiB below which the memory alarm fires."
-  type        = number
-  default     = 256
+variable "alarms" {
+  description = "CloudWatch alarms (CPU, free storage, freeable memory) and an RDS event subscription (failover, failure, low storage, maintenance), all sent to sns_topic_arn. Null creates none. cpu_percent is sustained for 15 minutes; free_storage_gib defaults to 10% of allocated_storage, at least 2 GiB. The topic may be created in the same apply."
+  type = object({
+    sns_topic_arn       = string
+    cpu_percent         = optional(number, 80)
+    free_storage_gib    = optional(number)
+    freeable_memory_mib = optional(number, 256)
+  })
+  default = null
 }
 
 variable "tags" {

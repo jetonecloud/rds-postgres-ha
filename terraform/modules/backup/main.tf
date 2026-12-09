@@ -40,11 +40,11 @@ resource "aws_backup_plan" "this" {
     }
 
     dynamic "copy_action" {
-      for_each = var.copy_destination_vault_arn == null ? [] : [var.copy_destination_vault_arn]
+      for_each = var.copy == null ? [] : [var.copy]
       content {
-        destination_vault_arn = copy_action.value
+        destination_vault_arn = copy_action.value.vault_arn
         lifecycle {
-          delete_after = var.copy_retention_days
+          delete_after = copy_action.value.retention_days
         }
       }
     }
@@ -66,9 +66,9 @@ resource "aws_backup_plan" "this" {
       }
 
       dynamic "copy_action" {
-        for_each = var.copy_destination_vault_arn == null ? [] : [var.copy_destination_vault_arn]
+        for_each = var.copy == null ? [] : [var.copy]
         content {
-          destination_vault_arn = copy_action.value
+          destination_vault_arn = copy_action.value.vault_arn
           lifecycle {
             delete_after = var.monthly_retention_days
           }
@@ -132,9 +132,9 @@ resource "aws_backup_selection" "this" {
 # in the message's State attribute. Filter on the subscription, see the
 # README.
 resource "aws_backup_vault_notifications" "this" {
-  count = var.notification_topic_arn == null ? 0 : 1
+  count = var.notifications == null ? 0 : 1
 
   backup_vault_name   = aws_backup_vault.this.name
-  sns_topic_arn       = var.notification_topic_arn
+  sns_topic_arn       = var.notifications.sns_topic_arn
   backup_vault_events = ["BACKUP_JOB_COMPLETED", "COPY_JOB_FAILED", "RESTORE_JOB_COMPLETED"]
 }

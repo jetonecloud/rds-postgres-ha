@@ -12,7 +12,9 @@ data "aws_caller_identity" "current" {}
 data "aws_partition" "current" {}
 
 locals {
-  create_kms_key = var.kms_key_arn == null
+  # Decided by a bool, not by kms_key_arn being null: a key created in the
+  # same apply has an unknown ARN, and count cannot depend on it.
+  create_kms_key = var.create_kms_key
   kms_key_arn    = local.create_kms_key ? aws_kms_key.this[0].arn : var.kms_key_arn
 }
 
@@ -22,6 +24,11 @@ locals {
 # they need no statement of their own.
 # https://docs.aws.amazon.com/kms/latest/developerguide/key-policy-default.html
 data "aws_iam_policy_document" "kms" {
+  # Key policies, not IAM policies: "*" as the resource means this key,
+  # and the root principal delegates to IAM. Checkov reads them as IAM.
+  #checkov:skip=CKV_AWS_109:Key policy; "*" is this key
+  #checkov:skip=CKV_AWS_111:Key policy; "*" is this key
+  #checkov:skip=CKV_AWS_356:Key policy; "*" is this key
   count = local.create_kms_key ? 1 : 0
 
   statement {

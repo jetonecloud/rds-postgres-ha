@@ -15,7 +15,7 @@ module "postgres" {
   subnet_ids                 = var.private_subnet_ids
   allowed_security_group_ids = [var.app_security_group_id]
 
-  sns_topic_arn = aws_sns_topic.alerts.arn
+  alarms = { sns_topic_arn = aws_sns_topic.alerts.arn }
 }
 ```
 
@@ -45,7 +45,7 @@ module "postgres" {
   `allow_major_version_upgrade`. The parameter group is created per
   family with `create_before_destroy`, so a `17` to `18` change swaps it
   cleanly. Read [`docs/operations.md`](../../../docs/operations.md) first.
-- **Alarms and events need `sns_topic_arn`.** Without it you get none.
+- **Alarms and events need `alarms`.** Without it you get none.
   With it: CPU, free storage and freeable memory alarms, and an RDS event
   subscription for failover, failure, low storage and maintenance.
 
@@ -82,6 +82,7 @@ parameters = {
 | identifier | RDS instance identifier, unique in the account and region. Also names the security group, subnet group, parameter group, KMS alias and log groups. Put the environment in it, for example prod-app. | `string` | n/a | yes |
 | subnet\_ids | Private subnets for the DB subnet group, in at least two Availability Zones. Multi-AZ puts the standby in a different zone from the primary, so two zones is the minimum, not a suggestion. | `list(string)` | n/a | yes |
 | vpc\_id | VPC the database lives in. | `string` | n/a | yes |
+| alarms | CloudWatch alarms (CPU, free storage, freeable memory) and an RDS event subscription (failover, failure, low storage, maintenance), all sent to sns\_topic\_arn. Null creates none. cpu\_percent is sustained for 15 minutes; free\_storage\_gib defaults to 10% of allocated\_storage, at least 2 GiB. The topic may be created in the same apply. | `object({ sns_topic_arn = string, cpu_percent = optional(number, 80), free_storage_gib = optional(number), freeable_memory_mib = optional(number, 256) })` | `null` | no |
 | allocated\_storage | Initial storage in GiB. | `number` | `20` | no |
 | allow\_major\_version\_upgrade | Allow a change of major version in engine\_version. Off so that a typo cannot start a one-way upgrade. See docs/operations.md before turning it on. | `bool` | `false` | no |
 | allowed\_cidr\_blocks | CIDR ranges allowed to connect on the database port. Empty by default. Prefer allowed\_security\_group\_ids; use this for a VPN range or a peered VPC. | `list(string)` | `[]` | no |
@@ -90,15 +91,13 @@ parameters = {
 | backup\_retention\_days | Days of automated backups and point-in-time recovery. 35 is the RDS maximum. 0 is refused: without it there is no point-in-time restore. Use the backup module for anything kept longer. | `number` | `14` | no |
 | backup\_window | Daily UTC window for the automated snapshot, hh24:mi-hh24:mi. Must not overlap maintenance\_window. With Multi-AZ the snapshot is taken from the standby. | `string` | `"03:00-04:00"` | no |
 | ca\_cert\_identifier | Certificate authority for the server certificate. Clients that verify the server (sslmode=verify-full) need this CA's bundle. | `string` | `"rds-ca-rsa2048-g1"` | no |
-| cpu\_alarm\_threshold | Average CPU percent, sustained for 15 minutes, that raises the CPU alarm. | `number` | `80` | no |
+| create\_kms\_key | Create a customer managed KMS key for this database ($1 a month). You need one anyway to share snapshots with another account; the AWS managed aws/rds key cannot be shared. Set false and pass kms\_key\_arn to use your own. | `bool` | `true` | no |
 | db\_name | Name of the database created at launch. Null creates none, leaving only the postgres database. | `string` | `"app"` | no |
 | deletion\_protection | Refuse to delete the instance until this is set to false and applied. Keeps a stray terraform destroy from taking the database with it. | `bool` | `true` | no |
 | engine\_version | PostgreSQL version. A major version alone ("17") lets RDS pick the current minor and auto\_minor\_version\_upgrade keep it current. The parameter group family is derived from the major version. | `string` | `"17"` | no |
-| free\_storage\_alarm\_threshold\_gib | Free storage in GiB below which the storage alarm fires. Null uses 10% of allocated\_storage, at least 2 GiB. | `number` | `null` | no |
-| freeable\_memory\_alarm\_threshold\_mib | Freeable memory in MiB below which the memory alarm fires. | `number` | `256` | no |
 | iam\_database\_authentication | Allow IAM database authentication alongside passwords. Costs nothing; lets you grant rds-db:connect to a role instead of handing out passwords. | `bool` | `true` | no |
 | instance\_class | Instance class. Multi-AZ runs two of them, so the bill is twice the list price. Burstable classes (db.t4g.*) bill extra CPU credits when they run hot for long; see docs/cost.md. | `string` | `"db.t4g.medium"` | no |
-| kms\_key\_arn | Customer managed KMS key for storage, snapshots, Performance Insights and the master password secret. Null creates one for this database ($1 a month), which you need anyway to share snapshots with another account. | `string` | `null` | no |
+| kms\_key\_arn | Your own customer managed KMS key for storage, snapshots, Performance Insights and the master password secret. Used only when create\_kms\_key is false, and required then. | `string` | `null` | no |
 | kms\_key\_deletion\_window\_days | Waiting period before a created KMS key is deleted. Every snapshot encrypted with it becomes unreadable when it goes, so this is kept at the maximum. | `number` | `30` | no |
 | log\_kms\_key\_arn | KMS key for the log groups. Its key policy must allow CloudWatch Logs. Null uses the CloudWatch Logs default encryption. | `string` | `null` | no |
 | log\_retention\_days | Retention for the postgresql and upgrade CloudWatch log groups. The module creates them before the instance so RDS does not create them with no expiry. | `number` | `30` | no |
@@ -111,7 +110,6 @@ parameters = {
 | performance\_insights | Turn on Performance Insights with 7 days of history, which is free. Encrypted with the database KMS key. | `bool` | `true` | no |
 | port | Port PostgreSQL listens on. | `number` | `5432` | no |
 | skip\_final\_snapshot | Delete without a final snapshot. False takes one named <identifier>-final. The name is fixed: delete or rename an old final snapshot before destroying a database with the same identifier again. | `bool` | `false` | no |
-| sns\_topic\_arn | SNS topic for CloudWatch alarms (CPU, free storage, freeable memory) and RDS events (failover, failure, low storage, maintenance). Null creates no alarms and no event subscription. | `string` | `null` | no |
 | storage\_iops | Provisioned IOPS for gp3. Null uses the gp3 baseline (3000 IOPS; 12000 from 400 GiB). Only settable from 400 GiB. | `number` | `null` | no |
 | storage\_throughput | Provisioned throughput in MiB/s for gp3. Null uses the baseline. Only settable from 400 GiB. | `number` | `null` | no |
 | tags | Tags for every resource. Copied to snapshots. | `map(string)` | `{}` | no |

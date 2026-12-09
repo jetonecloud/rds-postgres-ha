@@ -194,6 +194,13 @@ resource "aws_db_instance" "this" {
 
   tags = var.tags
 
+  lifecycle {
+    precondition {
+      condition     = var.create_kms_key || var.kms_key_arn != null
+      error_message = "Set kms_key_arn when create_kms_key is false."
+    }
+  }
+
   # The monitoring role must be able to write before RDS tries to use it.
   depends_on = [aws_cloudwatch_log_group.this, aws_iam_role_policy_attachment.monitoring]
 }

@@ -1,0 +1,206 @@
+---
+# Pull request validation.
+#
+# This workflow NEVER needs AWS credentials and NEVER applies anything.
+# These modules create databases, KMS keys and backup vaults that cost
+# money and hold data; nothing that touches a real account belongs in a
+# workflow a fork can trigger.
+#
+# Everything here runs offline, against mocked providers.
+name: Validate
+
+"on":
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Read-only, with no id-token: this workflow cannot assume an AWS role
+# even if someone adds a step that tries.
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TERRAFORM_VERSION: "1.9.8"
+  TOFU_VERSION: "1.8.6"
+
+jobs:
+  terraform:
+    name: terraform fmt + validate + test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+
+      - name: terraform fmt -check
+        run: terraform fmt -check -recursive terraform/
+
+      # The tests run against mock_provider, so no AWS credentials are
+      # needed. They assert the claims the README makes: Multi-AZ, private
+      # and encrypted with a customer managed key, no password in state,
+      # TLS-only parameters, deletion protection and a final snapshot,
+      # backups kept and copied, and the examples planning with everything
+      # created in the same apply.
+      - name: terraform validate + test (modules and examples)
+        run: |
+          set -euo pipefail
+          for dir in terraform/modules/*/ terraform/examples/*/; do
+            echo "::group::${dir}"
+            terraform -chdir="${dir}" init -backend=false -no-color
+            terraform -chdir="${dir}" validate -no-color
+            if [ -d "${dir}tests" ]; then
+              terraform -chdir="${dir}" test -no-color
+            fi
+            echo "::endgroup::"
+          done
+
+  opentofu:
+    name: opentofu validate + test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+          tofu_wrapper: false
+
+      # The README claims OpenTofu support, so it is tested rather than
+      # assumed.
+      - name: tofu fmt -check
+        run: tofu fmt -check -recursive terraform/
+
+      - name: tofu validate + test (modules and examples)
+        run: |
+          set -euo pipefail
+          for dir in terraform/modules/*/ terraform/examples/*/; do
+            echo "::group::tofu ${dir}"
+            tofu -chdir="${dir}" init -backend=false -no-color
+            tofu -chdir="${dir}" validate -no-color
+            if [ -d "${dir}tests" ]; then
+              tofu -chdir="${dir}" test -no-color
+            fi
+            echo "::endgroup::"
+          done
+
+  tflint:
+    name: tflint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
+        with:
+          tflint_version: v0.54.0
+
+      - name: tflint --init
+        run: tflint --init
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+      - name: tflint
+        run: tflint --recursive --config="$(pwd)/.tflint.hcl"
+
+  actionlint:
+    name: actionlint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install actionlint
+        run: pip install --disable-pip-version-check "actionlint-py==1.7.12.25"
+
+      - name: actionlint
+        run: actionlint .github/workflows/*.yml
+
+  shellcheck:
+    name: shellcheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # shellcheck ships with the ubuntu-latest image.
+      - name: shellcheck
+        run: |
+          shellcheck --version
+          shellcheck scripts/*.sh
+
+  yamllint:
+    name: yamllint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install yamllint
+        run: pip install --disable-pip-version-check "yamllint>=1.35"
+
+      - name: yamllint
+        run: yamllint .
+
+  config-scan:
+    name: config scan (Trivy + Checkov)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Trivy pinned by version and verified against the published
+      # checksum before it runs.
+      - name: Install Trivy
+        env:
+          TRIVY_VERSION: "0.76.1"
+          TRIVY_CHECKSUM: "c7cbe3137fb8a48a17574bede3dd6beb16742d1e9772929940fc90082c39d9c0"
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/trivy.tar.gz \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "${TRIVY_CHECKSUM}  /tmp/trivy.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/trivy.tar.gz -C /tmp trivy
+          sudo install -m 0755 /tmp/trivy /usr/local/bin/trivy
+          trivy --version
+
+      - name: Trivy config scan
+        run: |
+          trivy config \
+            --severity HIGH,CRITICAL \
+            --exit-code 1 \
+            --ignorefile .trivyignore \
+            terraform/
+
+      - name: Trivy secret scan
+        run: |
+          trivy filesystem \
+            --scanners secret \
+            --exit-code 1 \
+            --severity LOW,MEDIUM,HIGH,CRITICAL \
+            .
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install Checkov
+        run: pip install --disable-pip-version-check "checkov==3.2.334"
+
+      - name: Checkov scan
+        run: |
+          checkov --directory terraform/ \
+            --framework terraform \
+            --quiet \
+            --compact \
+            --config-file .checkov.yml

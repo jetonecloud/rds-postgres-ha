@@ -1,0 +1,12 @@
+---
+blank_issues_enabled: true
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/jetonecloud/rds-postgres-ha/security/advisories/new
+    about: Please report security issues privately, not as a public issue. See SECURITY.md.
+  - name: Documented limitation?
+    url: https://github.com/jetonecloud/rds-postgres-ha/blob/main/docs/limitations.md
+    about: The known limits are listed with their workarounds. Worth a look first.
+  - name: Commercial support
+    url: https://jetonecloud.com/book
+    about: Jet1 can set this up in your accounts and run it, with an SLA.

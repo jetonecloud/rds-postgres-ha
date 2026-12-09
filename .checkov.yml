@@ -8,4 +8,14 @@ compact: true
 framework:
   - terraform
 
-skip-check: []
+skip-check:
+  # Database logs are kept 30 days by default, a variable
+  # (log_retention_days). A year of slow-query and connection logs in
+  # CloudWatch is a cost a startup should choose, not inherit. DDL changes
+  # older than that belong in your migration history. See docs/cost.md.
+  - CKV_AWS_338 # Ensure CloudWatch log groups retains logs for at least 1 year
+  # Enhanced Monitoring is billed as CloudWatch Logs ingestion and off by
+  # default; monitoring_interval turns it on. The free RDS metrics and
+  # Performance Insights (on by default) cover most investigations. See
+  # docs/cost.md.
+  - CKV_AWS_118 # Ensure that enhanced monitoring is enabled for Amazon RDS instances
